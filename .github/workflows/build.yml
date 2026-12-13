@@ -175,6 +175,7 @@ jobs:
           repository: herdrdev/herdr-core
           ref: v${{ needs.detect.outputs.core }}
           path: src
+          submodules: true
           persist-credentials: false
       - name: Read upstream's toolchain
         id: tools
