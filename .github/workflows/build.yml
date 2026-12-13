@@ -130,9 +130,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # v1
         with:
           toolchain: ${{ steps.tools.outputs.rust }}
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
-          version: ${{ steps.tools.outputs.zig }}
+      # Zig's aarch64-windows build crashes in `zig build`; see setup_zig.ps1.
+      - name: Zig (x86_64, emulated)
+        shell: pwsh
+        env:
+          ZIG_VERSION: ${{ steps.tools.outputs.zig }}
+        run: ours/scripts/setup_zig.ps1 -Version $env:ZIG_VERSION
       - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16 # v2
         with:
           workspaces: src
@@ -184,9 +187,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # v1
         with:
           toolchain: ${{ steps.tools.outputs.rust }}
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
-          version: ${{ steps.tools.outputs.zig }}
+      # Zig's aarch64-windows build crashes in `zig build`; see setup_zig.ps1.
+      - name: Zig (x86_64, emulated)
+        shell: pwsh
+        env:
+          ZIG_VERSION: ${{ steps.tools.outputs.zig }}
+        run: ours/scripts/setup_zig.ps1 -Version $env:ZIG_VERSION
       - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16 # v2
         with:
           workspaces: src
@@ -235,9 +241,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # v1
         with:
           toolchain: ${{ steps.tools.outputs.rust }}
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
-          version: ${{ steps.tools.outputs.zig }}
+      # Zig's aarch64-windows build crashes in `zig build`; see setup_zig.ps1.
+      - name: Zig (x86_64, emulated)
+        shell: pwsh
+        env:
+          ZIG_VERSION: ${{ steps.tools.outputs.zig }}
+        run: ours/scripts/setup_zig.ps1 -Version $env:ZIG_VERSION
       - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16 # v2
         with:
           workspaces: src
