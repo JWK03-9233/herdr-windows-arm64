@@ -1,0 +1,379 @@
+# Builds native Windows ARM64 versions of herdr (the terminal app), the herdr
+# desktop app and herdr-core from upstream's release tags, publishes each as a
+# GitHub release here, and adds it to the update mirror on GitHub Pages.
+#
+# The schedule builds whatever upstream released that has no release here yet.
+# Run it by hand to build one product, or to rebuild a version with `force`.
+#
+# Upstream code runs only in the build jobs, and they get a read-only token.
+# The publish job, the only one that can write, runs nothing from upstream.
+name: build
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      product:
+        description: What to build (auto = every upstream release missing here)
+        type: choice
+        options: [auto, herdr, herdr-core, herdr-app]
+        default: auto
+      version:
+        description: Upstream version without the v, for one product (empty = upstream's latest)
+        type: string
+        default: ""
+      force:
+        description: Build even if a release for that version exists here
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      mirror: ${{ steps.find.outputs.mirror }}
+      herdr: ${{ steps.find.outputs.herdr }}
+      core: ${{ steps.find.outputs.core }}
+      app: ${{ steps.find.outputs.app }}
+    steps:
+      # GitHub turns off schedules in public repositories after 60 days
+      # without activity; enabling the workflow again restarts that clock.
+      - name: Keep the schedule alive
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/enable" || echo "::warning::could not re-enable the schedule"
+
+      - name: Find versions to build
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCT: ${{ inputs.product || 'auto' }}
+          VERSION: ${{ inputs.version }}
+          FORCE: ${{ inputs.force && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          owner=$(tr '[:upper:]' '[:lower:]' <<<"$GITHUB_REPOSITORY_OWNER")
+          echo "mirror=https://$owner.github.io/${GITHUB_REPOSITORY#*/}" >> "$GITHUB_OUTPUT"
+
+          # Stable releases only: the tag for herdr, and what releases.herdr.dev
+          # serves for the app and core (their tags can precede publishing).
+          upstream_latest() {
+            case "$1" in
+              herdr) gh api repos/herdrdev/herdr/releases/latest --jq .tag_name | sed 's/^v//' ;;
+              herdr-core) curl -fsSL https://releases.herdr.dev/core/latest.json | jq -r .version ;;
+              herdr-app) curl -fsSL https://releases.herdr.dev/app/latest.json | jq -r .version ;;
+            esac
+          }
+
+          for product in herdr herdr-core herdr-app; do
+            key=${product#herdr-}
+            build=""
+            if [ "$PRODUCT" = auto ] || [ "$PRODUCT" = "$product" ]; then
+              if [ "$PRODUCT" = "$product" ] && [ -n "$VERSION" ]; then
+                version=$VERSION
+              else
+                version=$(upstream_latest "$product")
+              fi
+              # The version ends up in refs, paths and URLs.
+              if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "::error::$product: '$version' is not a version"
+                exit 1
+              fi
+              if [ "$FORCE" = true ] || ! gh release view "$product-v$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+                build=$version
+              fi
+              echo "$product: upstream $version, build ${build:-nothing (released here already)}"
+            fi
+            echo "$key=$build" >> "$GITHUB_OUTPUT"
+          done
+
+  build-herdr:
+    needs: detect
+    if: needs.detect.outputs.herdr != ''
+    runs-on: windows-11-arm
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.detect.outputs.herdr }}
+      MIRROR: ${{ needs.detect.outputs.mirror }}
+      # Upstream links the C runtime statically; its config says so for x64 only.
+      CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      LIBGHOSTTY_VT_OPTIMIZE: ReleaseFast
+      LIBGHOSTTY_VT_SIMD: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ours
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: herdrdev/herdr
+          ref: v${{ needs.detect.outputs.herdr }}
+          path: src
+          persist-credentials: false
+      - name: Read upstream's toolchain
+        id: tools
+        shell: bash
+        run: python ours/scripts/upstream_tools.py src >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # v1
+        with:
+          toolchain: ${{ steps.tools.outputs.rust }}
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ steps.tools.outputs.zig }}
+      - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16 # v2
+        with:
+          workspaces: src
+          key: herdr
+      - name: Point the installer and updater at the mirror
+        shell: bash
+        run: python ours/scripts/patch_upstream.py herdr src "$MIRROR"
+      - name: Build
+        shell: bash
+        working-directory: src
+        run: |
+          rm -rf .zig-cache vendor/libghostty-vt/.zig-cache vendor/libghostty-vt/zig-out
+          cargo build --release --locked --target aarch64-pc-windows-msvc
+      - name: Pack
+        shell: pwsh
+        run: ours/scripts/package_herdr.ps1 -Src src -Version $env:VERSION -Out dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: herdr
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  build-core:
+    needs: detect
+    if: needs.detect.outputs.core != ''
+    runs-on: windows-11-arm
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.detect.outputs.core }}
+      MIRROR: ${{ needs.detect.outputs.mirror }}
+      CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ours
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: herdrdev/herdr-core
+          ref: v${{ needs.detect.outputs.core }}
+          path: src
+          persist-credentials: false
+      - name: Read upstream's toolchain
+        id: tools
+        shell: bash
+        run: python ours/scripts/upstream_tools.py src >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # v1
+        with:
+          toolchain: ${{ steps.tools.outputs.rust }}
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ steps.tools.outputs.zig }}
+      - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16 # v2
+        with:
+          workspaces: src
+          key: herdr-core
+      - name: Point the installer at the mirror
+        shell: bash
+        run: python ours/scripts/patch_upstream.py herdr-core src "$MIRROR"
+      - name: Build
+        shell: bash
+        working-directory: src
+        run: cargo build --release --locked --target aarch64-pc-windows-msvc -p herdr-core
+      - name: Pack
+        shell: pwsh
+        run: ours/scripts/package_core.ps1 -Src src -Version $env:VERSION -Out dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: herdr-core
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  build-app:
+    needs: detect
+    if: needs.detect.outputs.app != ''
+    runs-on: windows-11-arm
+    timeout-minutes: 180
+    env:
+      VERSION: ${{ needs.detect.outputs.app }}
+      MIRROR: ${{ needs.detect.outputs.mirror }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ours
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: herdrdev/herdr-app
+          ref: v${{ needs.detect.outputs.app }}
+          path: src
+          submodules: true
+          persist-credentials: false
+      - name: Read upstream's toolchain
+        id: tools
+        shell: bash
+        run: python ours/scripts/upstream_tools.py src >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # v1
+        with:
+          toolchain: ${{ steps.tools.outputs.rust }}
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ steps.tools.outputs.zig }}
+      - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16 # v2
+        with:
+          workspaces: src
+          key: herdr-app
+      # bindgen loads libclang into an ARM64 build script, so it must be ARM64.
+      - name: ARM64 libclang
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LLVM_VERSION: 23.1.7
+        run: |
+          . ours/scripts/common.ps1
+          $bin = "C:\Program Files\LLVM\bin"
+          $dll = Join-Path $bin "libclang.dll"
+          if ((Test-Path $dll) -and (Get-PeMachine $dll) -eq 0xAA64) {
+            Write-Host "using the runner's ARM64 LLVM"
+          } else {
+            $msi = "LLVM-$env:LLVM_VERSION-woa64.msi"
+            gh release download "llvmorg-$env:LLVM_VERSION" -R llvm/llvm-project -p $msi -D $env:RUNNER_TEMP
+            $install = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i", "`"$(Join-Path $env:RUNNER_TEMP $msi)`"", "/qn", "/norestart"
+            if ($install.ExitCode) { throw "LLVM install failed with exit code $($install.ExitCode)" }
+            Assert-Arm64 $dll
+          }
+          "LIBCLANG_PATH=$bin" >> $env:GITHUB_ENV
+      - name: Point the installer at the mirror
+        shell: bash
+        run: python ours/scripts/patch_upstream.py herdr-app src "$MIRROR"
+      - name: Build and pack
+        shell: bash
+        working-directory: src
+        run: scripts/package aarch64-pc-windows-msvc
+      - name: Check and collect
+        shell: pwsh
+        run: |
+          . ours/scripts/common.ps1
+          New-Item -ItemType Directory -Force dist, unpacked | Out-Null
+          $tarball = "src/dist/herdr-app-windows-aarch64.tar.gz"
+          tar -xzf $tarball -C unpacked
+          if ($LASTEXITCODE) { throw "cannot unpack $tarball" }
+          Assert-Arm64 unpacked/herdr-app/herdr-app.exe
+          Copy-Item $tarball dist/
+          Copy-Item src/distribution/install.ps1 dist/install.ps1
+          Copy-Item src/CHANGELOG.md dist/changelog.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: herdr-app
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [detect, build-herdr, build-core, build-app]
+    # A failed build skips only its own product.
+    if: >-
+      !cancelled() && needs.detect.result == 'success'
+      && (needs.build-herdr.result == 'success' || needs.build-core.result == 'success' || needs.build-app.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MIRROR: ${{ needs.detect.outputs.mirror }}
+      HERDR: ${{ needs.build-herdr.result == 'success' && needs.detect.outputs.herdr || '' }}
+      CORE: ${{ needs.build-core.result == 'success' && needs.detect.outputs.core || '' }}
+      APP: ${{ needs.build-app.result == 'success' && needs.detect.outputs.app || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+
+      - name: GitHub releases
+        run: |
+          set -euo pipefail
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+          release() {
+            local product=$1 version=$2 name=$3 upstream_url=$4 install=$5 latest=$6
+            local tag="$product-v$version" dir="artifacts/$product"
+            [ -n "$version" ] || return 0
+            (cd "$dir" && sha256sum "$product"-windows-aarch64.* > SHA256SUMS && cat SHA256SUMS)
+            local notes
+            notes=$(cat <<EOF
+          Unofficial native **Windows ARM64** build of $name $version, built from upstream's [\`v$version\`]($upstream_url) by [this run]($run_url).
+
+          **Install or update:**
+
+          \`\`\`powershell
+          $install
+          \`\`\`
+
+          The only changes to upstream's code point its installer and updater at this repository's mirror ($MIRROR), so updates stay ARM64. See [scripts/patch_upstream.py](https://github.com/$GITHUB_REPOSITORY/blob/main/scripts/patch_upstream.py).
+
+          Not affiliated with the herdr project. Licensed under Apache-2.0 like upstream.
+          EOF
+            )
+            local files=("$dir/$product"-windows-aarch64.* "$dir/SHA256SUMS" LICENSE)
+            if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$tag" "${files[@]}" --clobber -R "$GITHUB_REPOSITORY"
+            else
+              gh release create "$tag" "${files[@]}" -R "$GITHUB_REPOSITORY" \
+                --title "$name $version (Windows ARM64)" --notes "$notes" --latest="$latest"
+            fi
+          }
+
+          release herdr-core "$CORE" "herdr-core" "https://github.com/herdrdev/herdr-core/tree/v$CORE" \
+            "irm $MIRROR/core/install.ps1 | iex" false
+          release herdr-app "$APP" "the herdr desktop app" "https://github.com/herdrdev/herdr-app/tree/v$APP" \
+            "irm $MIRROR/app/install.ps1 | iex" false
+          release herdr "$HERDR" "herdr" "https://github.com/herdrdev/herdr/releases/tag/v$HERDR" \
+            "irm $MIRROR/herdr/install.ps1 | iex" true
+
+      - name: Update the mirror on gh-pages
+        run: |
+          set -euo pipefail
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "$remote" gh-pages >/dev/null; then
+            git clone --quiet --depth 1 --branch gh-pages "$remote" site
+          else
+            git init --quiet -b gh-pages site
+            git -C site remote add origin "$remote"
+          fi
+
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download"
+          [ -z "$CORE" ] || python3 scripts/mirror.py site herdr-core "$CORE" artifacts/herdr-core "$base/herdr-core-v$CORE" "$MIRROR"
+          [ -z "$APP" ] || python3 scripts/mirror.py site herdr-app "$APP" artifacts/herdr-app "$base/herdr-app-v$APP" "$MIRROR"
+          [ -z "$HERDR" ] || python3 scripts/mirror.py site herdr "$HERDR" artifacts/herdr "$base/herdr-v$HERDR" "$MIRROR"
+
+          cd site
+          git add -A
+          if git diff --cached --quiet; then
+            echo "mirror unchanged"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet -m "mirror: herdr ${HERDR:--}, core ${CORE:--}, app ${APP:--}"
+          git push --quiet origin gh-pages
