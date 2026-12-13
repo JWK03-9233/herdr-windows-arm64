@@ -62,14 +62,22 @@ hours:
    this repository. For herdr it uses the GitHub release; for the app and core
    it uses `releases.herdr.dev`.
 2. **build-herdr / build-core / build-app** check out upstream's `v<version>`
-   tag on a `windows-11-arm` runner. They use the Rust and Zig versions that
-   upstream's own release workflow uses, then build with
-   `--target aarch64-pc-windows-msvc` and pack the result like upstream does.
-   Every binary is checked to be ARM64, and every bundled Microsoft ConPTY file
-   is checked for a valid Microsoft signature.
-3. **publish** creates a GitHub release for each successful build
+   tag. Each runs on the same runner image with the same Rust and Zig versions
+   that upstream's release workflow uses for its x64 Windows build of that tag,
+   and cross-compiles with `--target aarch64-pc-windows-msvc`. The result is
+   packed the way upstream packs its build. Every binary is checked to be
+   ARM64, and every bundled Microsoft ConPTY file is checked for a valid
+   Microsoft signature.
+3. **verify** runs the builds on a `windows-11-arm` runner. It installs herdr
+   and herdr-core with their patched installers, checks the version of every
+   executable, and has `hc run` run a command in a terminal.
+4. **publish** creates a GitHub release for each build that passed
    (`herdr-v…`, `herdr-app-v…`, `herdr-core-v…`). It then updates the mirror on
    the `gh-pages` branch, which GitHub Pages serves.
+
+The builds run on x64 rather than natively because of the ARM64 runner image.
+It ships a newer Visual Studio, and the clang bundled with Zig rejects that
+version's C++ library. Its native Zig also crashes while building ghostty.
 
 Upstream code runs only in the build jobs, and those get a read-only token.
 The publish job is the only one that can write, and it runs nothing from

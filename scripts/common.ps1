@@ -44,11 +44,37 @@ function Assert-MicrosoftSigned([string]$Path) {
     Write-Host "ok: $Path is signed by Microsoft"
 }
 
-function Assert-Version([string]$Exe, [string]$Version) {
-    $output = (& $Exe --version | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0) { throw "$Exe --version failed with exit code $LASTEXITCODE" }
-    if ($output -notmatch "(^|[^0-9.])$([regex]::Escape($Version))([^0-9.]|$)" -or $output -match "preview") {
-        throw "$Exe reports '$output', expected $Version"
+# Runs a program with captured output and a time limit. PowerShell's `&`
+# never waits for a GUI-subsystem program (herdr-app), and a hang should fail
+# the check, not use up the job's time. Output goes to files, not pipes: hc
+# starts a background core that inherits the handles, and a pipe it holds
+# open would never reach end of file.
+function Invoke-Captured([string]$Exe, [string]$Arguments, [int]$TimeoutSeconds = 60) {
+    $stdout = [IO.Path]::GetTempFileName()
+    $stderr = [IO.Path]::GetTempFileName()
+    try {
+        $process = Start-Process -FilePath $Exe -ArgumentList $Arguments -NoNewWindow -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        # Without an early handle, Start-Process can lose the exit code.
+        $null = $process.Handle
+        if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+            $process.Kill($true)
+            throw "$Exe $Arguments did not finish within $TimeoutSeconds s"
+        }
+        $process.WaitForExit()
+        $output = "$(Get-Content -Raw $stdout)$(Get-Content -Raw $stderr)".Trim()
+        return [pscustomobject]@{ ExitCode = $process.ExitCode; Output = $output }
+    } finally {
+        # A background process may still hold them open.
+        Remove-Item $stdout, $stderr -ErrorAction SilentlyContinue
     }
-    Write-Host "ok: $Exe reports $output"
+}
+
+function Assert-Version([string]$Exe, [string]$Version) {
+    $result = Invoke-Captured $Exe "--version"
+    if ($result.ExitCode -ne 0) { throw "$Exe --version failed with exit code $($result.ExitCode): $($result.Output)" }
+    if ($result.Output -notmatch "(^|[^0-9.])$([regex]::Escape($Version))([^0-9.]|$)" -or $result.Output -match "preview") {
+        throw "$Exe reports '$($result.Output)', expected $Version"
+    }
+    Write-Host "ok: $Exe reports $($result.Output)"
 }

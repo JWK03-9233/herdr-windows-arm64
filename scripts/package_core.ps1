@@ -1,6 +1,6 @@
 # Packs a herdr-core (hc) build like upstream's x64 zip, with an ARM64 ConPTY.
 #
-#   package_core.ps1 -Src <herdr-core checkout> -Version 0.1.23 -Out <dir>
+#   package_core.ps1 -Src <herdr-core checkout> -Out <dir>
 #
 # hc loads conpty\conpty.dll from beside itself, so it must match hc's
 # architecture: an x64 DLL would fail every terminal start. conpty.dll starts
@@ -8,7 +8,6 @@
 # The ConPTY package is the one upstream pins in scripts\fetch-conpty.ps1.
 param(
     [Parameter(Mandatory)][string]$Src,
-    [Parameter(Mandatory)][string]$Version,
     [Parameter(Mandatory)][string]$Out
 )
 . "$PSScriptRoot\common.ps1"
@@ -20,9 +19,9 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 
 $exe = Join-Path $Src "target\aarch64-pc-windows-msvc\release\herdr-core.exe"
+# Built on x64, so it cannot run here: verify.ps1 runs it on ARM64.
 Assert-Arm64 $exe
 Assert-StaticCrt $exe
-Assert-Version $exe $Version
 
 $fetch = Get-Content -Raw (Join-Path $Src "scripts\fetch-conpty.ps1")
 $url = [regex]::Match($fetch, '(?m)^\$url\s*=\s*"([^"]+)"').Groups[1].Value

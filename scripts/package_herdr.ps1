@@ -1,6 +1,6 @@
 # Packs a herdr (TUI) build the way upstream packs its x64 build.
 #
-#   package_herdr.ps1 -Src <herdr checkout> -Version 0.9.5 -Out <dir>
+#   package_herdr.ps1 -Src <herdr checkout> -Out <dir>
 #
 # Uses upstream's own ConPTY packager, so the zip has the layout herdr's
 # installer expects. On ARM64, herdr itself uses the ConPTY that ships with
@@ -8,7 +8,6 @@
 # toast notifications start conpty\x64\OpenConsole.exe.
 param(
     [Parameter(Mandatory)][string]$Src,
-    [Parameter(Mandatory)][string]$Version,
     [Parameter(Mandatory)][string]$Out
 )
 . "$PSScriptRoot\common.ps1"
@@ -20,9 +19,9 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 
 $exe = Join-Path $Src "target\aarch64-pc-windows-msvc\release\herdr.exe"
+# Built on x64, so it cannot run here: verify.ps1 runs it on ARM64.
 Assert-Arm64 $exe
 Assert-StaticCrt $exe
-Assert-Version $exe $Version
 
 $packager = Join-Path $Src "scripts\package_windows_conpty.py"
 $nupkg = Join-Path $env:RUNNER_TEMP "Microsoft.Windows.Console.ConPTY.nupkg"
