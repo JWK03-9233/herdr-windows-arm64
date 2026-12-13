@@ -1,0 +1,11 @@
+{
+  "version": "0.1.21",
+  "core_min": "0.1.11",
+  "notes": "Herdr 0.1.21",
+  "targets": {
+    "windows-aarch64": {
+      "url": "https://github.com/johnnyjack123/herdr-windows-arm64/releases/download/herdr-app-v0.1.21/herdr-app-windows-aarch64.tar.gz",
+      "sha256": "8ef2e04cda0169935a7beb87379d8d29f40e9259cc0c43b7cebeb774e5aac989"
+    }
+  }
+}

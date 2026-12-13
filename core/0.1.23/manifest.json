@@ -1,0 +1,11 @@
+{
+  "version": "0.1.23",
+  "generation": 1,
+  "notes": "**Kept terminals bring their program back.** A program that tells the terminal how to resume it (OSC 7577; pi does) starts again in its folder after a reboot, a crash or a core stop, instead of leaving a bare shell. (#429, #433)",
+  "targets": {
+    "windows-aarch64": {
+      "url": "https://github.com/johnnyjack123/herdr-windows-arm64/releases/download/herdr-core-v0.1.23/herdr-core-windows-aarch64.zip",
+      "sha256": "62a1cf8adad68a75e4cb9c4eee7c05b7eff734296cd0315e3f9f44dfd511189c"
+    }
+  }
+}
