@@ -377,7 +377,7 @@ jobs:
 
           release herdr-core "$CORE" "herdr-core" "https://github.com/herdrdev/herdr-core/tree/v$CORE" \
             "irm $MIRROR/core/install.ps1 | iex" false
-          release herdr-app "$APP" "the herdr desktop app" "https://github.com/herdrdev/herdr-app/tree/v$APP" \
+          release herdr-app "$APP" "herdr-app" "https://github.com/herdrdev/herdr-app/tree/v$APP" \
             "irm $MIRROR/app/install.ps1 | iex" false
           release herdr "$HERDR" "herdr" "https://github.com/herdrdev/herdr/releases/tag/v$HERDR" \
             "irm $MIRROR/herdr/install.ps1 | iex" true
