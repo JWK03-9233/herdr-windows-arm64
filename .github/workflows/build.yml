@@ -15,8 +15,6 @@
 name: build
 
 on:
-  schedule:
-    - cron: "23 */6 * * *"
   workflow_dispatch:
     inputs:
       product:
