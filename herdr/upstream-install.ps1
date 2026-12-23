@@ -782,7 +782,7 @@ if ($useLocalPackage) {
         $ManifestUrl = if ($Channel -eq "preview") {
             "https://herdr.dev/preview.json"
         } else {
-            "https://johnnyjack123.github.io/herdr-windows-arm64/herdr/latest.json"
+            "https://jwk03-9233.github.io/herdr-windows-arm64/herdr/latest.json"
         }
     }
 

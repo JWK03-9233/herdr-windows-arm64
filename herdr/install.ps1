@@ -1,8 +1,8 @@
 # Installs or updates the unofficial native Windows ARM64 build of herdr:
 #
-#   irm https://johnnyjack123.github.io/herdr-windows-arm64/herdr/install.ps1 | iex
+#   irm https://jwk03-9233.github.io/herdr-windows-arm64/herdr/install.ps1 | iex
 #
-# Downloads the build named in https://johnnyjack123.github.io/herdr-windows-arm64/herdr/latest.json, checks its
+# Downloads the build named in https://jwk03-9233.github.io/herdr-windows-arm64/herdr/latest.json, checks its
 # SHA-256, and hands it to herdr's own installer (patched for ARM64) as a
 # local package. The result has the same layout as an official install
 # under %USERPROFILE%\.herdr, and `herdr update` keeps using this mirror.
@@ -15,7 +15,7 @@ $ProgressPreference = "SilentlyContinue"
 # throw, not exit: under `irm | iex`, exit would close the person's window.
 function Fail($why) { throw "herdr (ARM64): $why" }
 
-$mirror = "https://johnnyjack123.github.io/herdr-windows-arm64"
+$mirror = "https://jwk03-9233.github.io/herdr-windows-arm64"
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 if ($arch -ne "ARM64") { Fail "this is a Windows ARM64 build; on $arch use the official installer from https://herdr.dev" }
 if (-not (Get-Command curl.exe -ErrorAction SilentlyContinue)) { Fail "needs curl.exe (Windows 10 1803 or newer)" }

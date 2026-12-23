@@ -9,7 +9,7 @@
     "macos-x86_64": "https://github.com/herdrdev/herdr/releases/download/v0.9.5/herdr-macos-x86_64",
     "macos-aarch64": "https://github.com/herdrdev/herdr/releases/download/v0.9.5/herdr-macos-aarch64",
     "windows-x86_64": "https://github.com/herdrdev/herdr/releases/download/v0.9.5/herdr-windows-x86_64.zip",
-    "windows-aarch64": "https://github.com/johnnyjack123/herdr-windows-arm64/releases/download/herdr-v0.9.5/herdr-windows-aarch64.zip"
+    "windows-aarch64": "https://github.com/JWK03-9233/herdr-windows-arm64/releases/download/herdr-v0.9.5/herdr-windows-aarch64.zip"
   },
   "sha256": {
     "linux-x86_64": "14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d",
@@ -17,7 +17,7 @@
     "macos-x86_64": "5fb0a908ec7f6745e3e245738b06bfad56c46391c391ab3c0955fbead01f1369",
     "macos-aarch64": "fb77c2232a05a8035421382c894392f4174e4e38a18e48af3dd0290157c3a7e2",
     "windows-x86_64": "d2c6c9c971c43a0bfdde8c692a9a1a7a45c3e4807cd01ae45662b4734fac1cbf",
-    "windows-aarch64": "7816acae803ba1d991a1ba4e1544f26484bdeb669556c05c8607e95f98749afe"
+    "windows-aarch64": "718fdbbf5aeb2cb8e5f6420eecd4d3b0333f4cb8bd4044166e2a2251ce4e9263"
   },
   "releases": {
     "0.9.5": {
